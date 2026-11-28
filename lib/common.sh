@@ -93,6 +93,7 @@ config_defaults() {
     DNS=""
     ENFORCE_GATEWAY=0
     AUTO_START=0
+    AUTO_START_REQUIRE_SIM=1
     AP_IFACE=""
     POLL_INTERVAL=3
     METERED=1
@@ -157,15 +158,15 @@ sim_has_loaded() { # comma-separated gsm.sim.state
         END { exit !found }'
 }
 
-boot_autostart_decision() { # AUTO_START sim_state ap_running(0|1)
+boot_autostart_decision() { # AUTO_START sim_state ap_running(0|1) [require_sim]
     if [ "$1" != 1 ]; then
         echo disabled
     elif [ "$3" = 1 ]; then
         echo already_on
-    elif sim_has_loaded "$2"; then
-        echo start
-    else
+    elif [ "${4:-1}" != 0 ] && ! sim_has_loaded "$2"; then
         echo no_sim
+    else
+        echo start
     fi
 }
 

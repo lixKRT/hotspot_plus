@@ -272,7 +272,7 @@ do_boot_auto() {
     _sim=$(prop_get gsm.sim.state)
     _ap=0
     ap_detect >/dev/null 2>&1 && _ap=1
-    _decision=$(boot_autostart_decision "$AUTO_START" "$_sim" "$_ap")
+    _decision=$(boot_autostart_decision "$AUTO_START" "$_sim" "$_ap" "$AUTO_START_REQUIRE_SIM")
     case "$_decision" in
         already_on)
             record_boot already_on already_on "$_sim" ""
@@ -577,8 +577,8 @@ do_config_json() {
     printf '{"FIXED_GATEWAY":"%s","GATEWAY":"%s","PREFIX":"%s","DHCP_ENABLE":"%s","DHCP_START":"%s","DHCP_END":"%s",' \
         "$FIXED_GATEWAY" "$GATEWAY" "$PREFIX" "$DHCP_ENABLE" "$DHCP_START" "$DHCP_END"
     if ap_detect_fast; then subnet_setup "$AP_ADDR"; else subnet_setup ""; fi
-    printf '"LEASE_TIME":"%s","DNS":"%s","ENFORCE_GATEWAY":"%s","AUTO_START":"%s","AP_IFACE":"%s","METERED":"%s",' \
-        "$LEASE_TIME" "$(json_esc "$DNS")" "$ENFORCE_GATEWAY" "$AUTO_START" "$(json_esc "$AP_IFACE")" "$METERED"
+    printf '"LEASE_TIME":"%s","DNS":"%s","ENFORCE_GATEWAY":"%s","AUTO_START":"%s","AUTO_START_REQUIRE_SIM":"%s","AP_IFACE":"%s","METERED":"%s",' \
+        "$LEASE_TIME" "$(json_esc "$DNS")" "$ENFORCE_GATEWAY" "$AUTO_START" "$AUTO_START_REQUIRE_SIM" "$(json_esc "$AP_IFACE")" "$METERED"
     printf '"subnet":{"status":"%s","configured":"%s","actual":"%s"},"leases":[' \
         "$SUBNET_STATUS" "$SUBNET_CFG_CIDR" "$SUBNET_ACTUAL_CIDR"
     _first=1
@@ -614,7 +614,7 @@ do_set() {
     for _kv in "$@"; do
         _k=${_kv%%=*}; _v=${_kv#*=}
         case "$_k" in
-            FIXED_GATEWAY|DHCP_ENABLE|ENFORCE_GATEWAY|AUTO_START|METERED)
+            FIXED_GATEWAY|DHCP_ENABLE|ENFORCE_GATEWAY|AUTO_START|AUTO_START_REQUIRE_SIM|METERED)
                 case "$_v" in 0|1) ;; *) echo "无效值 $_k=$_v (0/1)"; return 1 ;; esac ;;
             GATEWAY|DHCP_START|DHCP_END)
                 is_ipv4 "$_v" || { echo "无效 IP: $_k=$_v"; return 1; } ;;

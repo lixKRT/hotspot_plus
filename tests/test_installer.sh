@@ -44,7 +44,7 @@ installer_reports_environment() {
     chmod +x "$_t/bin/busybox"
     _out=$(_hsp_install "$_t/mod" "$_t/data" "$_t/bin/busybox" arm64 36) ||
         { printf '%s\n' "$_out"; return 1; }
-    printf '%s\n' "$_out" | grep -q 'v0.3.0' &&
+    printf '%s\n' "$_out" | grep -q "$(sed -n 's/^version=//p' "$ROOT/module.prop")" &&
         printf '%s\n' "$_out" | grep -q 'arm64' &&
         printf '%s\n' "$_out" | grep -q 'API 36' &&
         printf '%s\n' "$_out" | grep -q 'udhcpd: 可用'

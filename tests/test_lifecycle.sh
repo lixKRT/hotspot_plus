@@ -131,7 +131,12 @@ boot_decision_matrix() {
         [ "$(boot_autostart_decision 1 NOT_LOADED 0)" = no_sim ] &&
         [ "$(boot_autostart_decision 1 LOADED 1)" = already_on ] &&
         [ "$(boot_autostart_decision 1 LOADED 0)" = start ] &&
-        [ "$(boot_autostart_decision 1 ABSENT,LOADED 0)" = start ]
+        [ "$(boot_autostart_decision 1 ABSENT,LOADED 0)" = start ] &&
+        [ "$(boot_autostart_decision 1 '' 0 1)" = no_sim ] &&
+        [ "$(boot_autostart_decision 1 '' 0 0)" = start ] &&
+        [ "$(boot_autostart_decision 1 NOT_LOADED 0 0)" = start ] &&
+        [ "$(boot_autostart_decision 1 LOADED 1 0)" = already_on ] &&
+        [ "$(boot_autostart_decision 0 '' 0 0)" = disabled ]
 }
 
 default_auto_start_is_off() {

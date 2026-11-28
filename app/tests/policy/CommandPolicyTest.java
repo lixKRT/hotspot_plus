@@ -17,6 +17,10 @@ public final class CommandPolicyTest {
         check("plain shell metacharacters rejected", !CommandPolicy.allowed("status | id", true));
         check("arbitrary env rejected", !CommandPolicy.allowed("set FOO=bar", true));
         check("poll interval allowed", CommandPolicy.allowed(PREFIX + "set POLL_INTERVAL=5", true));
+        check("SIM policy key allowed",
+                CommandPolicy.allowed(PREFIX + "set AUTO_START_REQUIRE_SIM=0", true));
+        check("SIM policy rejects non-boolean",
+                !CommandPolicy.allowed(PREFIX + "set AUTO_START_REQUIRE_SIM=yes", true));
         check("valid lease deletion allowed", CommandPolicy.allowed(PREFIX + "lease del aa:bb:cc:dd:ee:ff", true));
         check("hsp arbitrary subcommand rejected", !CommandPolicy.allowed("hsctl start", true));
         check("untrusted document rejected", !CommandPolicy.allowed("status --json", false));

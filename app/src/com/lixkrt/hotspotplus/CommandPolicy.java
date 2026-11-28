@@ -29,8 +29,8 @@ public final class CommandPolicy {
     static {
         Set<String> keys = new LinkedHashSet<>();
         Collections.addAll(keys, "FIXED_GATEWAY", "PREFIX", "GATEWAY", "DHCP_ENABLE", "DHCP_START",
-                "DHCP_END", "LEASE_TIME", "ENFORCE_GATEWAY", "AUTO_START", "AP_IFACE", "METERED",
-                "DNS", "POLL_INTERVAL");
+                "DHCP_END", "LEASE_TIME", "ENFORCE_GATEWAY", "AUTO_START",
+                "AUTO_START_REQUIRE_SIM", "AP_IFACE", "METERED", "DNS", "POLL_INTERVAL");
         SET_KEYS = Collections.unmodifiableSet(keys);
     }
 
@@ -101,6 +101,7 @@ public final class CommandPolicy {
                 case "DHCP_ENABLE":
                 case "ENFORCE_GATEWAY":
                 case "AUTO_START":
+                case "AUTO_START_REQUIRE_SIM":
                 case "METERED":
                     if (!"0".equals(value) && !"1".equals(value)) return false;
                     break;

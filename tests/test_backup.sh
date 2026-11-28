@@ -48,7 +48,7 @@ backup_bundle_contents_and_permissions() {
     [ -f "$_pkg/manifest" ] && [ -f "$_pkg/config.conf" ] && [ -f "$_pkg/leases.conf" ] &&
         grep -q '^format=hotspot_plus_backup$' "$_pkg/manifest" &&
         grep -q '^format_version=1$' "$_pkg/manifest" &&
-        grep -q '^module_version=v0.3.0$' "$_pkg/manifest" &&
+        grep -q "^module_version=$(sed -n 's/^version=//p' "$ROOT/module.prop")$" "$_pkg/manifest" &&
         grep -q '^created_at=1700000000$' "$_pkg/manifest" &&
         grep -q '^android_build=BP4A.251205.006$' "$_pkg/manifest" &&
         grep -q '^sha256=' "$_pkg/manifest" &&

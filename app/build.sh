@@ -9,6 +9,8 @@ PLAT=${PLAT:-$SDK/platforms/android-36/android.jar}
 VERSION_CODE=${VERSION_CODE:-300}
 VERSION_NAME=${VERSION_NAME:-0.3.0}
 B=$HERE/build
+VERSION_CODE=$(sed -n 's/^versionCode=//p' "$HERE/../module.prop" | tr -d '\r')
+VERSION_NAME=$(sed -n 's/^version=//p' "$HERE/../module.prop" | sed 's/^v//' | tr -d '\r')
 rm -rf "$B"; mkdir -p "$B/classes" "$B/dex" "$B/gen" "$B/assets"
 exe() {
     if [ -x "$1" ]; then echo "$1"
@@ -47,8 +49,11 @@ if [ ! -f "$HERE/keystore/hotspot_plus.jks" ] || [ ! -f "$HERE/keystore/password
     exit 0
 fi
 # shellcheck disable=SC2086
-$APKSIGNER sign --ks "$HERE/keystore/hotspot_plus.jks" --ks-key-alias hotspotplus \
-    --ks-pass "file:$HERE/keystore/password.txt" \
+# Pass native paths to apksigner: MSYS/Git Bash would otherwise rewrite file:/e/... to E:\e\...
+KS_PATH=$("$PYTHON" -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$HERE/keystore/hotspot_plus.jks")
+PASS_PATH=$("$PYTHON" -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$HERE/keystore/password.txt")
+$APKSIGNER sign --ks "$KS_PATH" --ks-key-alias hotspotplus \
+    --ks-pass "file:$PASS_PATH" \
     --out "$B/hotspot_plus.apk" "$B/aligned.apk"
 # shellcheck disable=SC2086
 $APKSIGNER verify "$B/hotspot_plus.apk"
