@@ -3,7 +3,7 @@
 只有在旧模块整体禁用后，完成一次干净的真机运行并为以下各项提供证据，热点增强才算验收通过：
 
 1. 全新安装模块，此前没有用户配置，然后重启。
-2. 开机自动开启默认关闭；启用后，`LOADED` SIM 状态只启动一次热点，所有 SIM 均不存在时不启动。
+2. 开机自动开启默认关闭；启用后，`LOADED` SIM 状态只启动一次热点。默认情况下所有 SIM 均不存在时不启动；显式设置 `AUTO_START_REQUIRE_SIM=0` 后，无 SIM 设备也只启动一次。
 3. 热点以配置网关启动；记录模块启动路径的有界重试结果和系统启动路径的一次修复结果。
 4. 至少 3 个客户端有 IPv4 和 MAC 数据；陈旧条目被标注，而不是隐藏或编造。
 5. 静态租约在“忘记网络”并重连后仍生效，且旧地址不会分配给其他客户端。
@@ -26,9 +26,21 @@
 | `DHCP_ENABLE` | `1` | `1` | 运行模块自己的 `udhcpd`，静态租约依赖它 |
 | `ENFORCE_GATEWAY` | `0` | `1`（用户覆盖） | 默认关闭，避免系统启动热点时自动重启造成接口重建竞态 |
 | `AUTO_START` | `0` | `1`（用户覆盖） | 开机自动开热点默认关闭（ADR-0002） |
+| `AUTO_START_REQUIRE_SIM` | `1` | `0`（用户覆盖） | 默认要求 `LOADED` SIM；`0` 允许无 SIM 开机启动（ADR-0014） |
 
-上表的运行时值来自设备 `132961d2` 的用户覆盖，不是仓库默认值。文档不得把它们写成默认行为。
-`defaults/config.conf`、`lib/common.sh` 的 `config_defaults()` 和本表必须保持 `1/1/0/0` 一致。
+上表的运行时值来自用户覆盖，不是仓库默认值。文档不得把它们写成默认行为。
+`defaults/config.conf`、`lib/common.sh` 的 `config_defaults()` 和本表必须保持 `1/1/0/0` 一致；`AUTO_START_REQUIRE_SIM` 的仓库默认必须保持 `1`。
+
+### v0.3.3 无 SIM 开机自启
+
+| 项目 | 状态 | 证据 / 缺口 |
+|---|---|---|
+| SIM 要求键与默认值 | PASS（离线） | `defaults/config.conf` 与 `config_defaults()` 均为 `AUTO_START_REQUIRE_SIM=1`；`tests/test_lifecycle.sh` 检查默认关闭 |
+| 决策矩阵 | PASS（离线） | `boot_autostart_decision` 覆盖 `disabled`、`already_on`、`no_sim`、`start`，并覆盖 `AUTO_START_REQUIRE_SIM=0` |
+| CLI 校验与 JSON | PASS（离线） | `hsp set AUTO_START_REQUIRE_SIM=0/1` 接受，非布尔值拒绝；`config --json` 输出该键 |
+| WebUI 与 App 白名单 | PASS（离线） | WebUI 以“无 SIM 也开机开启”复选框映射到 `AUTO_START_REQUIRE_SIM`；`CommandPolicyTest` 覆盖布尔值接受与拒绝 |
+| 无 SIM 真机冷启动 | PASS（设备） | OnePlus 8T `132961d2`，Android 16：设置 `AUTO_START=1`、`AUTO_START_REQUIRE_SIM=0` 后重启；`hsp status` 显示“最近判断: start / 最近操作: boot-auto started”，热点 `wlan2 192.168.42.1/24`，`udhcpd` 运行 |
+| 有线/无线客户端的无 SIM 网络访问 | **UNVERIFIED** | 本次真机只验证热点启动与 DHCP 运行，未验证客户端上网 |
 
 ## Issue #5 固定网关与有界修复
 
@@ -84,7 +96,7 @@
 |---|---|---|
 | DHCP 生命周期 | WSL 20/20 | `tests/test_dhcp.sh` 的 20 个 `run_case` 全部通过 |
 | 02 独立接口探针 | WSL 6/6 | `tests/test_iface_probe.sh` 的 6 个 `run_case` 全部通过 |
-| 生命周期 | WSL 22/22 | `tests/test_lifecycle.sh` 的 22 个 `run_case` 全部通过 |
+| 生命周期 | Git Bash 部分通过 | `tests/run.sh` 中 boot decision 与 SIM 矩阵通过；依赖 `setsid`/进程生命周期的用例在 Git Bash 下失败或 skip，不能据此宣称全绿 |
 | Git Bash | 部分 skip | Git Bash 缺少可靠的 `setsid` 进程语义，依赖真实进程生命周期的 DHCP 用例会 skip；**skip 不是全绿**，不能据此宣称完整 `tests/run.sh` 通过 |
 
 完整 `tests/run.sh` **未宣称全绿**：本次没有运行完整套件；不能根据上面的分项结果推断整套件通过。

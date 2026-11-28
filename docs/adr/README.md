@@ -15,3 +15,4 @@
 | [0011](0011-app-identity.md) | 派生 App 身份与私有签名 |
 | [0012](0012-platform-probe-gate.md) | 平台探测是验收前置门 |
 | [0013](0013-repository-lineage.md) | 在 main 上保留上游作为第一个提交 |
+| [0014](0014-explicit-auto-start-without-sim.md) | 无 SIM 开机自启必须显式启用 |
