@@ -779,7 +779,11 @@ EOF
             [ "$SUBNET_STATUS" = mapped ] && echo "子网映射: $SUBNET_CFG_CIDR -> $SUBNET_ACTUAL_CIDR（保留主机号）"
             return 0
             ;;
-        *) echo "用法: hsp lease list|add MAC IP [备注]|del MAC|import BASE64"; return 1 ;;
+        import-file)
+            lease_import_file "$1" ;;
+        stage)
+            lease_stage "$@" ;;
+        *) echo "用法: hsp lease list|add MAC IP [备注]|del MAC|import BASE64|import-file PATH|stage PATH [import=BASE64]"; return 1 ;;
     esac
 }
 
@@ -799,6 +803,66 @@ _lease_apply_if_running() {
     [ -n "$AP_IF" ] && dhcp_write_conf "$AP_IF" "$AP_ADDR" >/dev/null 2>&1
     log "static leases regenerated for $AP_IF"
     return 0
+}
+
+# Validate canonical "MAC IP [备注]" lines from stdin and write them to $1.
+# Uses the same strict lease_validate_line as `lease add`/`lease import`, so the
+# subnet, gateway and remark checks cannot diverge between entry points.
+_lease_validate_stream() { # outfile
+    : > "$1"
+    _lineno=0
+    while IFS= read -r _l || [ -n "$_l" ]; do
+        _lineno=$((_lineno + 1))
+        _l=$(printf '%s' "$_l" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+        case "$_l" in ''|'#'*) continue ;; esac
+        _lm=${_l%% *}
+        _li=${_l#* }; _li=${_li%% *}
+        [ "$_lm" != "$_li" ] || { rm -f "$1"; echo "第 $_lineno 行格式错误（需要 MAC IP [备注]）"; return 1; }
+        _lr=${_l#* * }; _lr=${_lr#* }
+        [ "$_lr" = "$_l" ] && _lr=""
+        _vl=$(lease_validate_line "$_lm" "$_li" "$_lr") || { rm -f "$1"; echo "第 $_lineno 行: $_vl"; return 1; }
+        echo "$_vl" >> "$1"
+    done
+    [ -s "$1" ] || { rm -f "$1"; echo "未提供静态租约"; return 1; }
+    _dup=$(_lease_import_conflicts "$1") || { rm -f "$1"; echo "$_dup"; return 1; }
+    return 0
+}
+
+lease_stage() { # PATH [import=BASE64] -> stage validated text; never replaces leases.conf
+    [ "$1" = "$LEASE_IMPORT" ] || { echo "无效导入暂存路径"; return 1; }
+    _st=$RUN/leases.stage.$$
+    if [ $# -ge 2 ]; then
+        case "$2" in
+            import=*) _b64=${2#import=} ;;
+            *) echo "用法: hsp lease stage PATH [import=BASE64]"; return 1 ;;
+        esac
+        case "$_b64" in ''|*[!A-Za-z0-9+/=]*) echo "导入内容必须是 base64 文本"; return 1 ;; esac
+        printf '%s' "$_b64" | base64 -d 2>/dev/null | _lease_validate_stream "$_st" || return 1
+    else
+        _lease_validate_stream "$_st" || return 1
+    fi
+    mkdir -p "${LEASE_IMPORT%/*}" 2>/dev/null
+    mv -f "$_st" "$LEASE_IMPORT" || { rm -f "$_st"; echo "写入暂存文件失败"; return 1; }
+    echo "已暂存 $(grep -c . "$LEASE_IMPORT") 条静态租约"
+}
+
+lease_import_file() { # PATH -> replace leases.conf from the staged file
+    [ "$1" = "$LEASE_IMPORT" ] || { echo "无效导入文件"; return 1; }
+    [ -f "$LEASE_IMPORT" ] || { echo "导入文件不存在: $LEASE_IMPORT"; return 1; }
+    _st=$RUN/leases.import.$$
+    _lease_validate_stream "$_st" < "$LEASE_IMPORT" || return 1
+    {
+        echo "# MAC IP 备注   (hotspot_plus 静态租约，WebUI 生成)"
+        cat "$_st"
+    } > "$LEASES.import.$$"
+    # Scrub against the new reservation set before publishing it, so a rebind
+    # cannot leave the old address in the dynamic lease database.
+    lease_scrub_conflicts "$LEASES" "$LEASES.import.$$"
+    mv -f "$LEASES.import.$$" "$LEASES"
+    rm -f "$_st" "$LEASE_IMPORT"
+    log "leases imported from file: $(grep -vc '^#' "$LEASES") entries"
+    echo "已保存 $(grep -vc '^#' "$LEASES") 条静态租约"
+    _lease_apply_if_running
 }
 
 do_apply() {
@@ -844,15 +908,33 @@ daemon_ctl() {
             _live=$(printf '%s\n' "$_live" | awk 'NF { print $1; exit }')
             if [ -n "$_live" ]; then echo "守护进程已在运行 ($_live)"; return 0; fi
             setsid "$BB" sh "$MODDIR/bin/hspd" >/dev/null 2>&1 < /dev/null 9>&- 3>&- &
-            sleep 1; if [ -n "$(daemon_pid)" ]; then say "守护进程已启动 ($(daemon_pid))"; else say "守护进程启动失败"; fi ;;
+            # The watcher scans /proc before it records itself, which takes well over
+            # a second on device. A fixed 1s wait reported a false "启动失败" while
+            # DHCP was in fact coming up, and callers then restarted the daemon.
+            # Do not infer failure from the launcher exiting: setsid may fork, so the
+            # real watcher can outlive it while still starting up.
+            _dw=${HSP_DAEMON_READY_WAIT:-10}
+            case "$_dw" in ''|*[!0-9]*) _dw=10 ;; esac
+            _dw_i=0
+            while [ "$_dw_i" -lt $((_dw * 10)) ]; do
+                _dp=$(daemon_pid)
+                [ -n "$_dp" ] && { say "守护进程已启动 ($_dp)"; return 0; }
+                sleep 0.1
+                _dw_i=$((_dw_i + 1))
+            done
+            say "守护进程启动失败"
+            return 1 ;;
         stop)
             _live=$(daemon_pids)
             [ -n "$_live" ] && printf '%s\n' "$_live" | xargs -r -n1 kill -9 2>/dev/null
             _w=0
             while [ -n "$(daemon_pids)" ] && [ "$_w" -lt 30 ]; do sleep 0.2; _w=$((_w+1)); done
             sleep 0.5
-            dhcp_stop; fw_del; echo "守护进程已停止，已移除 DHCP 拦截规则" ;;
-        restart) daemon_ctl stop; daemon_ctl start ;;
+            dhcp_stop; fw_del; echo "守护进程已停止，已移除 DHCP 拦截规则"
+            return 0 ;;
+        restart)
+            daemon_ctl stop || return 1
+            daemon_ctl start ;;
         *) [ -n "$(daemon_pid)" ] && echo "running $(daemon_pid)" || echo "stopped" ;;
     esac
 }

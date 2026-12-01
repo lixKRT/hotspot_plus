@@ -12,6 +12,9 @@ LOG=$LOGDIR/hsp.log
 CONF=$DATA/config.conf
 LEASES=$DATA/leases.conf
 LEASE_DB=$DATA/udhcpd.leases
+# Fixed staging path the WebUI/root bridge writes before `hsp lease import-file`.
+# Only this exact path is accepted so the bridge can never overwrite arbitrary files.
+LEASE_IMPORT=$MODDIR/webroot/lease-import.conf
 STATE=$RUN/state
 GWSTATE=$RUN/gateway
 DHCPSTATE=$RUN/dhcp
@@ -1333,13 +1336,83 @@ daemon_pid() {
     _p=$(cat "$RUN/hspd.pid" 2>/dev/null)
     [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && grep -q hspd "/proc/$_p/cmdline" 2>/dev/null && echo "$_p"
 }
+# Read the PPid of $1 without forking: this runs per /proc entry at daemon start,
+# and a fork per entry dominates the startup budget on a slow /proc.
+_proc_ppid() {
+    while IFS= read -r _pp_line; do
+        case "$_pp_line" in
+            PPid:*)
+                # IFS was cleared for read; restore whitespace splitting for set --.
+                IFS=' 	'
+                set -- $_pp_line
+                IFS=
+                echo "$2"
+                return 0 ;;
+        esac
+    done < "/proc/$1/status" 2>/dev/null
+    return 1
+}
 daemon_pids() { # every live hspd process, not just the pidfile owner
-    for _dp in /proc/[0-9]*; do
+    # Fast path: a live pidfile owner is the common case and costs no /proc scan.
+    _dfp=$(cat "$RUN/hspd.pid" 2>/dev/null)
+    if [ -n "$_dfp" ] && kill -0 "$_dfp" 2>/dev/null &&
+       tr '\000' '\n' < "/proc/$_dfp/cmdline" 2>/dev/null | grep -qx "$MODDIR/bin/hspd"; then
+        _proc_is_ancestor "$_dfp" || _proc_is_descendant "$_dfp" || { echo "$_dfp"; return 0; }
+    fi
+    # Snapshot the pid list first: forking inside the loop would let short-lived
+    # children (tr/grep) show up in a lazily-evaluated glob and match our own argv.
+    _dp_list=$(set -- /proc/[0-9]*; printf '%s\n' "$@")
+    for _dp in $_dp_list; do
         _dp=${_dp#/proc/}
-        [ -r "/proc/$_dp/comm" ] || continue
-        [ "$(cat "/proc/$_dp/comm" 2>/dev/null)" = "busybox" ] || continue
-        tr '\000' '|' < "/proc/$_dp/cmdline" 2>/dev/null | grep -q 'modules/hotspot_plus/bin/hspd' && echo "$_dp"
+        [ -r "/proc/$_dp/cmdline" ] || continue
+        # Match on argv, not on comm: on device the watcher runs as either
+        # `busybox sh hspd` (comm=busybox) or `sh hspd` (comm=sh, toybox setsid).
+        # Filtering on comm left `comm=sh` watchers invisible to `daemon stop`,
+        # so two watchers could end up owning the same AP.
+        # Cheap pre-filter, read with the shell only (no fork): the watcher is
+        # always `busybox sh hspd` (comm=busybox) or `sh hspd` (comm=sh). Without
+        # this the full scan forks tr+grep per process: 39s on 861 processes.
+        IFS= read -r _dp_comm < "/proc/$_dp/comm" 2>/dev/null || continue
+        case "$_dp_comm" in busybox|sh) ;; *) continue ;; esac
+        # Decide ancestry before forking tr/grep: those children inherit our argv
+        # and a lazily-evaluated glob would otherwise pick them up as candidates.
+        # A vanished process has no readable status and cannot be judged, so skip it.
+        _proc_is_ancestor "$_dp" && continue
+        _proc_is_descendant "$_dp" && continue
+        [ -r "/proc/$_dp/status" ] || continue
+        tr '\000' '\n' < "/proc/$_dp/cmdline" 2>/dev/null | grep -qx "$MODDIR/bin/hspd" || continue
+        echo "$_dp"
     done
+}
+# Is $1 the current process or one of its ancestors? While a launcher is still
+# exec'ing into the daemon, parent and child briefly share the same argv.
+_proc_is_ancestor() {
+    [ "$1" = "$$" ] && return 0
+    _pa=$PPID
+    _pa_hops=0
+    while [ -n "$_pa" ] && [ "$_pa" != 0 ] && [ "$_pa_hops" -lt 8 ]; do
+        [ "$_pa" = "$1" ] && return 0
+        _pa=$(_proc_ppid "$_pa") || break
+        _pa_hops=$((_pa_hops + 1))
+    done
+    return 1
+}
+# Is $1 our own descendant? `$(daemon_pids)` may run several forks deep and every
+# intermediate interpreter inherits our argv; walking up from $1 is the only
+# reliable way to tell them apart from a real, init-reparented watcher.
+_proc_is_descendant() {
+    [ "$1" = "$$" ] && return 0
+    _de=$1
+    _de_hops=0
+    # Four hops cover every interpreter fork command substitution can add
+    # ($$ -> sh -> sh -> candidate). Walking to init costs one fork per hop on
+    # a slow /proc and would eat the daemon's startup budget for nothing.
+    while [ -n "$_de" ] && [ "$_de" != 0 ] && [ "$_de_hops" -lt 4 ]; do
+        _de=$(_proc_ppid "$_de") || break
+        [ "$_de" = "$$" ] && return 0
+        _de_hops=$((_de_hops + 1))
+    done
+    return 1
 }
 daemon_wake() {
     # daemon keeps the FIFO open read+write, so this never blocks while it runs
