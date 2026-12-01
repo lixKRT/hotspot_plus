@@ -5,8 +5,8 @@ PYTHON=$(command -v python3 2>/dev/null || command -v python 2>/dev/null)
 
 module_identity() {
     [ "$(sed -n 's/^id=//p' "$ROOT/module.prop")" = hotspot_plus ] &&
-        [ "$(sed -n 's/^version=//p' "$ROOT/module.prop")" = v0.3.3 ] &&
-        [ "$(sed -n 's/^versionCode=//p' "$ROOT/module.prop")" = 303 ] &&
+        [ "$(sed -n 's/^version=//p' "$ROOT/module.prop")" = v0.3.4 ] &&
+        [ "$(sed -n 's/^versionCode=//p' "$ROOT/module.prop")" = 304 ] &&
         grep -q '^DATA=/data/adb/hotspot_plus$' "$ROOT/customize.sh"
 }
 

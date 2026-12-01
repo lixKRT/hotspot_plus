@@ -8,7 +8,7 @@
 > 上游没有许可证文件；来源与再分发状态见 [仓库说明](docs/REPOSITORY.md)。
 >
 > 设计已定稿，见 [术语表](GLOSSARY.md)、[架构决策](docs/adr/README.md) 和
-> [验收标准](docs/ACCEPTANCE.md)。v0.3.3 修复已合并，真机验收状态以验收文档为准。
+> [验收标准](docs/ACCEPTANCE.md)。v0.3.4 修复已合并，真机验收状态以验收文档为准。
 
 给 **一加 8T KB2000（Android 16，Magisk 31.1）** 适配的 Magisk / KernelSU 模块，增强 Wi‑Fi 个人热点：
 
@@ -18,9 +18,15 @@
 4. 已连接设备列表：IP + MAC + 主机名 + 备注 + 租约
 5. 原生「已连接设备」页能不能显示 IP：只写了可行性分析和设计（Phase 2），**没有**实现
 
-> 版本 v0.3.3。适配基线见 [平台探针报告](docs/probes/02-platform-report.md)；
+> 版本 v0.3.4。适配基线见 [平台探针报告](docs/probes/02-platform-report.md)；
 > 固定网关与 DHCP 端到端仍需设备验收。
 
+### v0.3.4 更新
+
+- **修复“守护进程启动失败”误报**：`hsp daemon start` 原先固定等 1 秒就判定，而真机上守护进程启动前要先扫一遍 `/proc`，远超 1 秒，于是开机日志里必现“守护进程启动失败”，但 DHCP 其实随后就正常接管了。现在改为轮询等待（`HSP_DAEMON_READY_WAIT`，默认 10 秒），只有真的起不来才报失败，并通过退出码告诉调用方。
+- **修复守护进程残留**：`daemon_pids` 原先只认 `comm=busybox`，看不到以 `sh hspd` 形态运行的守护进程（toybox `setsid` 路径），`hsp daemon stop` 会杀不掉它，留下两个守护进程抢同一个热点接口，旧进程退出时把新进程刚接管的 DHCP 拆掉。现在按 argv 精确匹配，并排除自身及命令替换产生的子进程。
+- **补回 `hsp lease stage` / `import-file`**：WebUI 保存静态租约走的就是这两条命令（`lease stage <固定路径> import=<base64>` → `lease import-file <固定路径>`），之前缺失导致整表保存失败。只接受固定的暂存路径，并复用与 `lease add` 相同的严格校验（子网、网关、备注、重复 MAC/IP）。
+- 真机验收：连续 3 次 `hsp daemon restart` 均正确报告“已启动”、守护进程数为 1、`udhcpd` 存活、`hsp_dhcp` 拦截规则安装、`dhcp_mode=serving`。
 ### v0.3.3 更新
 
 - **无 SIM 开机自启（可选）**：新增 `AUTO_START_REQUIRE_SIM`，默认 `1`。显式设为 `0` 后，`AUTO_START=1` 的设备即使没有 `LOADED` SIM，也会在开机时尝试开启热点。默认仍遵循 ADR-0002。
@@ -140,7 +146,7 @@
 
 ## 二、安装
 
-1. Magisk 或 KernelSU 管理器 → 模块 → 安装 `hotspot_plus-v0.3.3.zip` → 重启。
+1. Magisk 或 KernelSU 管理器 → 模块 → 安装 `hotspot_plus-v0.3.4.zip` → 重启。
 2. 安装时会显示 busybox 里有没有 udhcpd、Android / HyperOS 版本、子网迁移结果，并自动安装 App「热点增强」。如果自动安装失败，APK 会复制到 `/sdcard/Download/hotspot_plus.apk`，手动安装即可。签名不一致时，先卸载旧 App 再装。
 3. 重启后有三种入口：
    - 桌面「热点增强」App（第一次打开前，先在当前模块管理器 →「超级用户」里允许「热点增强」使用 root）；
@@ -257,7 +263,7 @@ su -c "$H unstick"       # 清除卡住的操作（结束残留 hsp/hsctl 进程
 
 ## 五、首次测试步骤
 
-> **从 v0.2.x 升级到 v0.3.3**：
+> **从 v0.2.x 升级到 v0.3.4**：
 > 1. 在当前模块管理器里刷入 zip，安装日志应显示版本、架构、API 和 busybox `udhcpd` 状态；已有的 `config.conf`、`leases.conf` 不会被改写。
 > 2. 当前模块管理器 →「超级用户」→ 找到「热点增强」→ 允许。
 > 3. 打开桌面「热点增强」，在「网关与 DHCP」里确认网关为 192.168.42.1、地址池为 .100–.200（若之前自定义过，则以自定义值为准）。
